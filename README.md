@@ -177,3 +177,30 @@ There are no YouTube, yt-dlp, Groq, audio-capture or transcription dependencies.
 
 The tests use synthetic data, so they check the logic, not whether the signals make money. Use the recommendation
 log to measure real accuracy before relying on the verdicts. Not investment advice.
+
+### Reporting recovery and monthly research shortlist
+
+Automated daily picks are shared records (NULL chat ID); each authorised chat's
+weekly report and /today include these plus its own manual requests, never another
+chat's private requests. The report reconciles record counts and unevaluable calls.
+The existing weekly benchmark rule remains an early directional check, not a trade return.
+
+- /report last — most recent completed Saturday report; /report 2026-11-28
+  regenerates the week of 23–27 November from original SQLite records, with prices
+  cut off at that Saturday. Historical unexpired option premiums are pending.
+- The bot sends the latest due weekly report (Saturday 10:00 IST) after restart
+  if not already confirmed in the new report_delivery ledger. Older missed weeks
+  remain accessible by explicit date. The first rollout may resend the last report.
+- /monthly — previous completed calendar month; automatic on the first at 10:00 IST.
+  Only original automated first calls per stock/day are used. The shortlist ranks
+  up to five using recorded model quality (50%), long-term call consistency (25%),
+  and Laplace-smoothed NIFTY-relative hit rate (25%). Each long-term call is judged
+  from the next session open to the fifth session close on matched trading dates,
+  within the month; insufficient prices are pending. At least 3 observed days and
+  3 judged positive calls, majority hits, positive mean excess return and a latest
+  long-term verdict are required. No forced fillers. Research heuristic, not validated
+  long-term alpha or automatic execution.
+- Keep the existing SQLite database. Report snapshots and confirmed delivery progress
+  are stored locally; no credentials or production data are committed. On-demand
+  reports recompute from original records. A crash between Telegram acceptance and
+  the SQLite acknowledgement may duplicate that part.

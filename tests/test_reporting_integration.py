@@ -41,3 +41,37 @@ def test_no_data_is_not_missing_records(tmp_path):
     store.record(at(23), None, [StockReport("TCS", None, "NO DATA")])
     report = weekly_report(store, FakeMarket({}), at(28, 10), 1)
     assert "Records exist" in report and "1 without evaluable verdict" in report
+
+
+
+def test_monthly_uses_matured_automated_calls_and_cutoff(tmp_path):
+    from stock_finder.monthly import monthly_report
+
+    store = RecommendationLog(str(tmp_path / "log.db"))
+    for day in [2, 3, 4, 27]:
+        store.record(at(day), None, [StockReport("GOOD", 100, "LONG TERM", long_term=Score(80)),
+                                     StockReport("BAD", 100, "LONG TERM", long_term=Score(99))])
+        store.record(at(day), 1, [StockReport("PRIVATE", 100, "LONG TERM", long_term=Score(100))])
+    store.record(at(2), None, [StockReport("GOOD", 100, "LONG TERM", long_term=Score(100))])
+    days = list(pd.bdate_range("2026-11-02", "2026-12-08").date)
+    md = FakeMarket({"GOOD": frame(days, .02), "BAD": frame(days, -.02),
+                     "PRIVATE": frame(days, .03), "NIFTY": frame(days, 0)})
+    report = monthly_report(store, md, datetime(2026, 12, 1, 10, tzinfo=IST), 1)
+    assert "1. GOOD" in report and "Hits 3/3" in report and "pending 1" in report
+    assert "BAD" not in report and "PRIVATE" not in report
+    assert "Only 1 eligible" in report
+
+
+def test_monthly_due_and_persistent_delivery(tmp_path):
+    from stock_finder.report_delivery import ReportDelivery, latest_monthly_time
+
+    assert latest_monthly_time(datetime(2026, 12, 1, 9, tzinfo=IST)) == datetime(2026, 11, 1, 10, tzinfo=IST)
+    assert latest_monthly_time(datetime(2026, 12, 1, 10, tzinfo=IST)) == datetime(2026, 12, 1, 10, tzinfo=IST)
+    path = str(tmp_path / "log.db")
+    delivery = ReportDelivery(path)
+    delivery.save("weekly", "2026-11-28", 1, ["a", "b"])
+    delivery.advance("weekly", "2026-11-28", 1, 0)
+    restarted = ReportDelivery(path)
+    restarted.save("weekly", "2026-11-28", 1, ["changed"])
+    assert restarted.get("weekly", "2026-11-28", 1) == (["a", "b"], 1)
+    assert restarted.get("weekly", "2026-11-28", 2) is None
