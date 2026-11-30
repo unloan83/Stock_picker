@@ -76,3 +76,44 @@ def test_record_transaction_rollback(tmp_path):
     except RuntimeError:
         pass
     assert store.between(AT, AT + timedelta(seconds=1)) == []
+
+
+
+def test_daily_run_persists_picks_and_replays_original_snapshot(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from stock_finder import daily_picks
+
+    path = str(tmp_path / "daily.db")
+    md = FakeMarket({"NIFTY": frame(.001), "ABC": frame(.004), "WEAK": frame(-.002)})
+    monkeypatch.setenv("STOCK_FINDER_DB", path)
+    monkeypatch.setattr(daily_picks, "now_ist", lambda: AT)
+    monkeypatch.setattr(daily_picks, "SymbolResolver",
+                        lambda _: SimpleNamespace(equity_list=lambda: {"ABC": "ABC", "WEAK": "WEAK"}))
+    monkeypatch.setattr(daily_picks, "collect", lambda *_: ([], ["test"], []))
+    monkeypatch.setattr(daily_picks, "shortlist",
+                        lambda *_: [SimpleNamespace(symbol="ABC"), SimpleNamespace(symbol="WEAK")])
+    monkeypatch.setattr(daily_picks, "FreeMarketData", lambda: md)
+    monkeypatch.setattr(daily_picks, "analyse_all", lambda *_: [stock("ABC"), stock("WEAK")])
+    sent = []
+    monkeypatch.setattr(daily_picks, "_deliver", lambda messages, *_: sent.append(messages))
+    first = daily_picks.run()
+    assert "Model's Pick of the Day (long-term research): ABC" in first
+    rows = RecommendationLog(path).between(AT, AT + timedelta(seconds=1))
+    assert len(rows) == 2 and rows[0].pick_of_day and rows[1].pick_of_day is None
+    assert daily_picks._saved_report(AT.date(), path) == sent[0]
+    monkeypatch.setattr(daily_picks, "analyse_all",
+                        lambda *_: (_ for _ in ()).throw(AssertionError("retry must not analyse again")))
+    assert daily_picks.run() == first
+    assert sent[0] == sent[1]
+    assert len(RecommendationLog(path).between(AT, AT + timedelta(seconds=1))) == 2
+
+
+def test_daily_picks_cap_and_weekly_subtotal(tmp_path):
+    reports = [stock(f"S{i}", 80 + i) for i in range(5)]
+    md = FakeMarket({"NIFTY": frame(.001), **{r.symbol: frame(.003) for r in reports}})
+    picks, _ = select_picks(reports, md, AT)
+    assert [r.symbol for r in picks] == ["S4", "S3", "S2"]
+    store = RecommendationLog(str(tmp_path / "db"))
+    store.record(AT, None, reports)
+    text = weekly_report(store, md, AT + timedelta(days=5), 1)
+    assert "Model's Pick of the Day (weekly early read):" in text
