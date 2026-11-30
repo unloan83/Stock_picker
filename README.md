@@ -192,7 +192,7 @@ The existing weekly benchmark rule remains an early directional check, not a tra
   if not already confirmed in the new report_delivery ledger. Older missed weeks
   remain accessible by explicit date. The first rollout may resend the last report.
 - /monthly — previous completed calendar month; automatic on the first at 10:00 IST.
-  Only original automated first calls per stock/day are used. The shortlist ranks
+  Original manual and automated first calls per stock/day are used. The shortlist ranks
   up to five using recorded model quality (50%), long-term call consistency (25%),
   and Laplace-smoothed NIFTY-relative hit rate (25%). Each long-term call is judged
   from the next session open to the fifth session close on matched trading dates,
@@ -211,7 +211,7 @@ The daily analysis highlights up to three already-discovered stocks with a curre
 LONG TERM verdict, a valid price, positive 20- and 60-session excess returns vs NIFTY,
 and a prior close above its 50-session moving average. Only matched, completed
 sessions before today's run count; unavailable or stale prices fail closed.
-Original automated calls over the prior 60 calendar days are evaluated using the
+Visible original calls over the prior 60 calendar days are evaluated using the
 monthly five-session next-open-to-close benchmark rule. With at least three judged
 calls, majority hits and positive mean excess are mandatory; all-miss sparse history
 is also rejected. Less than three mature calls are explicitly labeled price-history
