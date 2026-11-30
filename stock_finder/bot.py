@@ -13,6 +13,8 @@ from .engine import IST, analyse_all, now_ist
 from .formatter import format_reply, split_text
 from .parser import parse_message
 from .performance import todays_list, weekly_report
+from .monthly import monthly_report
+from .report_delivery import ReportDelivery, latest_monthly_time
 from .resolver import SymbolResolver
 from .store import RecommendationLog
 
@@ -30,7 +32,8 @@ HELP = (
     "Intraday signals need market data after 09:15 IST; best used 09:30-10:00.\n\n"
     "Every request is recorded. Commands:\n"
     "  /today   what was recorded today\n"
-    "  /report  this week's hit/fail report (sent automatically every Saturday 10:00 IST)\n"
+    "  /report  this week; /report last or /report YYYY-MM-DD (Saturday) for recovery\n"
+    "  /monthly  previous completed month's top-five research shortlist\n"
     "  /picks   stock names discovered from websites today"
 )
 MAX_ITEMS = 25
@@ -69,12 +72,40 @@ async def _reply_long(update: Update, text: str) -> None:
         await update.effective_message.reply_text(part)  # type: ignore[union-attr]
 
 
+def latest_weekly_time(now: datetime) -> datetime:
+    day = now.date() - timedelta(days=(now.weekday() - REPORT_WEEKDAY) % 7)
+    due = datetime.combine(day, REPORT_TIME, tzinfo=IST)
+    return due if due <= now else due - timedelta(days=7)
+
+
 async def report_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not await _guard(update, context):
         return
-    await update.effective_message.reply_text("Checking this week's recommendations…")  # type: ignore[union-attr]
-    text = await asyncio.to_thread(weekly_report, context.bot_data["log"], context.bot_data["md"], now_ist(),
-                                   update.effective_chat.id)  # type: ignore[union-attr]
+    now = now_ist()
+    cutoff = now
+    if context.args:
+        try:
+            if len(context.args) != 1:
+                raise ValueError
+            arg = context.args[0]
+            cutoff = (latest_weekly_time(now) if arg == "last" else
+                      datetime.combine(datetime.strptime(arg, "%Y-%m-%d").date(), REPORT_TIME, tzinfo=IST))
+            if cutoff.weekday() != REPORT_WEEKDAY or cutoff > now:
+                raise ValueError
+        except ValueError:
+            await _reply_long(update, "Use /report, /report last or /report YYYY-MM-DD (past Saturday).")
+            return
+    await update.effective_message.reply_text("Checking recorded recommendations…")
+    text = await asyncio.to_thread(weekly_report, context.bot_data["log"], context.bot_data["md"],
+                                   cutoff, update.effective_chat.id, cutoff.date() < now.date())
+    await _reply_long(update, text)
+
+
+async def monthly_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not await _guard(update, context):
+        return
+    text = await asyncio.to_thread(monthly_report, context.bot_data["log"], context.bot_data["md"],
+                                   now_ist(), update.effective_chat.id)
     await _reply_long(update, text)
 
 
@@ -103,18 +134,33 @@ def next_report_time(now: datetime) -> datetime:
 
 
 async def weekly_report_loop(app: Application) -> None:
+    store, md = app.bot_data["log"], app.bot_data["md"]
+    delivery = ReportDelivery(store.path)
     while True:
-        when = next_report_time(now_ist())
-        log.info("next weekly report at %s", when.isoformat())
-        await asyncio.sleep(max(1.0, (when - now_ist()).total_seconds()))
-        for chat_id in app.bot_data["allowed"]:
-            try:
-                text = await asyncio.to_thread(weekly_report, app.bot_data["log"], app.bot_data["md"], now_ist(),
-                                               chat_id)
-                for part in split_text(text):
-                    await app.bot.send_message(chat_id, part)
-            except Exception:
-                log.exception("weekly report failed for chat %s", chat_id)
+        now = now_ist()
+        periods = [("weekly", latest_weekly_time(now)), ("monthly", latest_monthly_time(now))]
+        for kind, due in periods:
+            period = due.date().isoformat()
+            for chat_id in sorted(app.bot_data["allowed"]):
+                try:
+                    saved = delivery.get(kind, period, chat_id)
+                    if saved is None:
+                        if kind == "weekly":
+                            text = await asyncio.to_thread(weekly_report, store, md, due, chat_id,
+                                                           due.date() < now.date())
+                        else:
+                            text = await asyncio.to_thread(monthly_report, store, md, due, chat_id)
+                        delivery.save(kind, period, chat_id, split_text(text))
+                        saved = delivery.get(kind, period, chat_id)
+                    if saved is None:
+                        raise RuntimeError("report snapshot missing")
+                    parts, next_part = saved
+                    for index in range(next_part, len(parts)):
+                        await app.bot.send_message(chat_id, parts[index])
+                        delivery.advance(kind, period, chat_id, index)
+                except Exception:
+                    log.error("%s report delivery failed; will retry", kind)
+        await asyncio.sleep(60)
 
 
 async def _post_init(app: Application) -> None:
@@ -144,6 +190,8 @@ async def analyse_msg(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         context.bot_data["log"].record(at, message.chat_id, reports)
     except Exception:
         log.exception("could not log recommendations")
+        await message.reply_text("Recommendation recording failed; analysis not sent. Please retry.")
+        return
     for text in format_reply(reports, unknown, at):
         await message.reply_text(text)
 
@@ -156,6 +204,7 @@ def build_app(token: str) -> Application:
     app.bot_data["log"] = RecommendationLog(os.environ.get("STOCK_FINDER_DB", "stock_finder.db"))
     app.add_handler(CommandHandler(["start", "help"], help_cmd))
     app.add_handler(CommandHandler("report", report_cmd))
+    app.add_handler(CommandHandler("monthly", monthly_cmd))
     app.add_handler(CommandHandler("today", today_cmd))
     app.add_handler(CommandHandler("picks", picks_cmd))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, analyse_msg))
