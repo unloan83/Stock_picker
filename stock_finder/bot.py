@@ -14,6 +14,7 @@ from .formatter import format_reply, split_text
 from .parser import parse_message
 from .performance import todays_list, weekly_report
 from .monthly import monthly_report
+from .model_picks import select_picks
 from .report_delivery import ReportDelivery, latest_monthly_time
 from .resolver import SymbolResolver
 from .store import RecommendationLog
@@ -186,6 +187,18 @@ async def analyse_msg(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     at = now_ist()
     reports = await asyncio.to_thread(analyse_all, context.bot_data["md"], context.bot_data["resolver"],
                                     requests, at.date())
+    # The manual batch uses the same historical gates. Its ranking is explicitly
+    # batch-scoped, not a replacement for the immutable scheduled daily shortlist.
+    try:
+        selected, _ = await asyncio.to_thread(select_picks, reports, context.bot_data["md"],
+                                              at, context.bot_data["log"], message.chat_id)
+        for report in selected:
+            report.pick_of_day = "manual-request candidate · " + report.pick_of_day
+    except Exception:
+        log.exception("manual historical confirmation failed; recording base verdicts")
+        for report in reports:
+            if hasattr(report, "pick_of_day"):
+                report.pick_of_day = None
     try:
         context.bot_data["log"].record(at, message.chat_id, reports)
     except Exception:

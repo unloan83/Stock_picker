@@ -5,8 +5,8 @@ from datetime import datetime, timedelta
 from math import isfinite
 from statistics import mean
 
-from .engine import LONG_TERM, LONG_TERM_MIN
-from .performance import BENCHMARK, first_call_per_day
+from .engine import IST, LONG_TERM, LONG_TERM_MIN
+from .performance import BENCHMARK, first_visible_call_per_day
 from .store import RecommendationLog
 
 log = logging.getLogger(__name__)
@@ -38,11 +38,12 @@ def monthly_report(store: RecommendationLog, md, now: datetime, chat_id: int | N
     end = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     last_day = end.date() - timedelta(days=1)
     start = end.replace(year=last_day.year, month=last_day.month)
-    raw = [r for r in store.between(start, end, chat_id) if r.chat_id is None and r.kind == "stock"]
-    rows = first_call_per_day(raw)
+    raw = [r for r in store.between(start, end, chat_id) if r.kind == "stock"]
+    rows = first_visible_call_per_day(raw)
+    latest_by_symbol = {r.symbol: r for r in sorted(raw, key=lambda r: (r.ts, r.id))}
     title = f"📊 Monthly long-term shortlist · {start:%B %Y}"
     if not rows:
-        return title + "\nNo automated stock records for this month."
+        return title + "\nNo manual or automated stock analyses recorded for this completed month."
     groups = defaultdict(list)
     for r in rows:
         groups[r.symbol].append(r)
@@ -67,15 +68,16 @@ def monthly_report(store: RecommendationLog, md, now: datetime, chat_id: int | N
         except Exception:
             log.warning("monthly prices unavailable for %s", symbol)
             prices = {}
-        excess = [_excess(r.ts.date(), sessions, prices, benchmark) for r in positives]
+        excess = [_excess(r.ts.astimezone(IST).date(), sessions, prices, benchmark) for r in positives]
         judged = [x for x in excess if x is not None]
         hits = sum(x > 0 for x in judged)
         judged_total += len(judged)
         pending_total += len(positives) - len(judged)
-        latest = all_calls[-1]
+        latest = latest_by_symbol[symbol]
         if (len(calls) < MIN_OBSERVATIONS or len(judged) < MIN_JUDGED
-                or latest is not calls[-1] or LONG_TERM not in latest.verdict
-                or latest.long_term_score < LONG_TERM_MIN
+                or latest.long_term_score is None or not isfinite(latest.long_term_score)
+                or LONG_TERM not in latest.verdict
+                or not LONG_TERM_MIN <= latest.long_term_score <= 100
                 or hits * 2 <= len(judged) or mean(judged) <= 0):
             continue
         average = mean(r.long_term_score for r in calls)
@@ -85,7 +87,9 @@ def monthly_report(store: RecommendationLog, md, now: datetime, chat_id: int | N
         ranked.append((score, symbol, average, len(positives), len(all_calls), hits, len(judged),
                        len(positives) - len(judged), mean(judged), latest.long_term_score))
     ranked.sort(key=lambda x: (-x[0], x[1]))
-    lines = [title, f"Automated first calls: {len(rows)} · distinct stocks: {len(groups)}",
+    lines = [title, f"Recorded analyses: {len(raw)} ({sum(r.chat_id is None for r in raw)} automated, "
+                    f"{sum(r.chat_id is not None for r in raw)} manual)",
+             f"Unique stock/day first calls: {len(rows)} · distinct stocks: {len(groups)}",
              f"Long-term outcomes: {judged_total} judged · {pending_total} pending",
              "Research ranking only; five-session relative returns are not proof of long-term alpha.", ""]
     for i, (score, symbol, average, positive, total, hits, judged, pending, alpha, latest) in enumerate(ranked[:5], 1):

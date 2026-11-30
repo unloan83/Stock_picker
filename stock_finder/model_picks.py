@@ -10,7 +10,7 @@ from statistics import mean
 from .engine import IST, LONG_TERM, LONG_TERM_MIN
 from .models import StockReport
 from .monthly import _excess, _prices
-from .performance import BENCHMARK, first_call_per_day
+from .performance import BENCHMARK, first_visible_call_per_day
 
 MAX_PICKS = 3
 LOOKBACK_DAYS = 60
@@ -22,7 +22,7 @@ def _valid(x):
     return x is not None and isfinite(x) and x > 0
 
 
-def select_picks(reports, md, at: datetime, store=None):
+def select_picks(reports, md, at: datetime, store=None, chat_id: int | None = None):
     """Annotate qualifying reports in place; return ranked reports and diagnostic status."""
     for r in reports:
         if isinstance(r, StockReport):
@@ -49,8 +49,8 @@ def select_picks(reports, md, at: datetime, store=None):
     history = {}
     if store is not None:
         try:
-            records = store.between(start - timedelta(days=LOOKBACK_DAYS), start)
-            for r in first_call_per_day([r for r in records if r.chat_id is None and r.kind == "stock"]):
+            records = store.between(start - timedelta(days=LOOKBACK_DAYS), start, chat_id)
+            for r in first_visible_call_per_day([r for r in records if r.chat_id in (None, chat_id) and r.kind == "stock"]):
                 history.setdefault(r.symbol, []).append(r)
         except Exception:
             return [], "Recommendation history unavailable; ranking withheld."

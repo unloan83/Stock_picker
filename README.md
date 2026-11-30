@@ -192,7 +192,7 @@ The existing weekly benchmark rule remains an early directional check, not a tra
   if not already confirmed in the new report_delivery ledger. Older missed weeks
   remain accessible by explicit date. The first rollout may resend the last report.
 - /monthly — previous completed calendar month; automatic on the first at 10:00 IST.
-  Only original automated first calls per stock/day are used. The shortlist ranks
+  Original manual and automated first calls per stock/day are used. The shortlist ranks
   up to five using recorded model quality (50%), long-term call consistency (25%),
   and Laplace-smoothed NIFTY-relative hit rate (25%). Each long-term call is judged
   from the next session open to the fifth session close on matched trading dates,
@@ -211,7 +211,7 @@ The daily analysis highlights up to three already-discovered stocks with a curre
 LONG TERM verdict, a valid price, positive 20- and 60-session excess returns vs NIFTY,
 and a prior close above its 50-session moving average. Only matched, completed
 sessions before today's run count; unavailable or stale prices fail closed.
-Original automated calls over the prior 60 calendar days are evaluated using the
+Visible original calls over the prior 60 calendar days are evaluated using the
 monthly five-session next-open-to-close benchmark rule. With at least three judged
 calls, majority hits and positive mean excess are mandatory; all-miss sparse history
 is also rejected. Less than three mature calls are explicitly labeled price-history
@@ -221,3 +221,19 @@ These are research defaults, not a backtested alpha claim or an intraday trade c
 The label and evidence are stored with the original recommendation, atomically with
 the daily Telegram snapshot, and appear in /today and the weekly early-read subtotal.
 Dry-run preview uses price history only and does not write recommendations or snapshots.
+
+### Unified recommendation history
+
+Every completed manual and automated analysis is retained. /today lists every
+visible request with its origin; weekly and monthly stock performance use the
+first recorded call per symbol and IST date across both origins, preventing
+repeat requests from inflating hit rates. Options retain existing grouping.
+Monthly eligibility also checks the most recent recorded verdict, including
+later requests on the same day. Manual requests receive batch-scoped historical
+candidate labels using the same gates. Weekly pick performance evaluates the
+actual pick record separately from the first ordinary call. In a single-recipient
+installation, the scheduled daily picks also use that recipient's manual history.
+With multiple recipients, shared broadcasts use shared history only, while each
+manual response and personal report sees shared and own records, never another
+chat's private requests. No historical rows are rewritten. The scheduled daily
+shortlist remains immutable; manual candidate ranks are batch-scoped.
