@@ -217,6 +217,12 @@ def weekly_report(log_store: RecommendationLog, md: MarketData, now: datetime,
     if not outcomes:
         return (f"📅 Weekly report · {start:%a %d %b} – {now:%a %d %b %H:%M} IST"
                 "\n\nRecords exist, but no verdicts can be evaluated." + counts)
+    pick_outcomes = [o for o in outcomes if o.rec.pick_of_day and o.check == LONG_TERM]
+    if pick_outcomes:
+        hits = sum(o.hit is True for o in pick_outcomes)
+        misses = sum(o.hit is False for o in pick_outcomes)
+        counts += (f"\nModel\u0027s Pick of the Day (weekly early read): {hits} hit · {misses} fail · "
+                   f"{len(pick_outcomes) - hits - misses} pending")
     return format_report(outcomes, start, now) + counts
 
 
@@ -230,5 +236,6 @@ def todays_list(log_store: RecommendationLog, now: datetime, chat_id: int | None
         price = f" @ ₹{r.price:,.2f}" if r.price is not None else ""
         plan = f" · entry {r.entry:,.2f} stop {r.stop:,.2f} target {r.target:,.2f}" \
             if "INTRADAY" in r.verdict and r.entry else ""
-        lines.append(f"  {r.ts.astimezone(IST):%H:%M} {r.item}{price}: {r.verdict}{plan}")
+        pick = " · ⭐ Model\u0027s Pick of the Day" if r.pick_of_day else ""
+        lines.append(f"  {r.ts.astimezone(IST):%H:%M} {r.item}{price}: {r.verdict}{plan}{pick}")
     return "\n".join(lines)

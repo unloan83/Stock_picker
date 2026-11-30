@@ -1,6 +1,7 @@
 """SQLite log of every recommendation, so each one can be checked later against what the price actually did."""
 
 import sqlite3
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import date, datetime
 
@@ -30,6 +31,7 @@ EXTRA_COLUMNS = {
     "strike": "REAL",
     "option_type": "TEXT",  # CE / PE
     "expiry": "TEXT",  # ISO date
+    "pick_of_day": "TEXT",  # immutable daily selection evidence
 }
 
 
@@ -51,6 +53,7 @@ class Recommendation:
     option_type: str | None = None
     expiry: date | None = None
     long_term_score: float | None = None
+    pick_of_day: str | None = None
 
 
 class RecommendationLog:
@@ -63,7 +66,8 @@ class RecommendationLog:
                 if col not in have:
                     db.execute(f"ALTER TABLE recommendations ADD COLUMN {col} {typ}")
 
-    def record(self, at: datetime, chat_id: int | None, reports: list[StockReport | OptionReport]) -> None:
+    def record(self, at: datetime, chat_id: int | None, reports: list[StockReport | OptionReport],
+               *, connection: sqlite3.Connection | None = None) -> None:
         rows = []
         for r in reports:
             if isinstance(r, OptionReport):
@@ -79,8 +83,9 @@ class RecommendationLog:
                     long_term_score=r.long_term.score if r.long_term else None,
                     intraday_score=r.intraday.score if r.intraday else None, price=r.price, kind="stock",
                     symbol=r.symbol, entry=plan.entry if plan else None, stop=plan.stop if plan else None,
-                    target=plan.target if plan else None, direction=plan.direction if plan else None))
-        with sqlite3.connect(self.path) as db:
+                    target=plan.target if plan else None, direction=plan.direction if plan else None,
+                    pick_of_day=r.pick_of_day))
+        with (nullcontext(connection) if connection is not None else sqlite3.connect(self.path)) as db:
             for row in rows:
                 cols = ", ".join(row)
                 marks = ", ".join("?" for _ in row)
@@ -105,5 +110,5 @@ class RecommendationLog:
                 symbol=symbol, price=row["price"], entry=row["entry"], stop=row["stop"], target=row["target"],
                 direction=row["direction"], strike=row["strike"], option_type=row["option_type"],
                 expiry=date.fromisoformat(row["expiry"]) if row["expiry"] else None,
-                long_term_score=row["long_term_score"]))
+                long_term_score=row["long_term_score"], pick_of_day=row["pick_of_day"]))
         return out
