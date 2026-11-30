@@ -50,6 +50,7 @@ class Recommendation:
     strike: float | None = None
     option_type: str | None = None
     expiry: date | None = None
+    long_term_score: float | None = None
 
 
 class RecommendationLog:
@@ -95,7 +96,7 @@ class RecommendationLog:
             ts = datetime.fromisoformat(row["ts"])
             if ts.tzinfo is None:
                 ts = ts.replace(tzinfo=start.tzinfo)
-            if not (start <= ts < end) or (chat_id is not None and row["chat_id"] != chat_id):
+            if not (start <= ts < end) or (chat_id is not None and row["chat_id"] not in (None, chat_id)):
                 continue
             kind = row["kind"] or ("option" if row["item"].endswith((" CE", " PE")) else "stock")
             symbol = row["symbol"] or row["item"].split()[0]
@@ -103,5 +104,6 @@ class RecommendationLog:
                 id=row["id"], ts=ts, chat_id=row["chat_id"], item=row["item"], verdict=row["verdict"], kind=kind,
                 symbol=symbol, price=row["price"], entry=row["entry"], stop=row["stop"], target=row["target"],
                 direction=row["direction"], strike=row["strike"], option_type=row["option_type"],
-                expiry=date.fromisoformat(row["expiry"]) if row["expiry"] else None))
+                expiry=date.fromisoformat(row["expiry"]) if row["expiry"] else None,
+                long_term_score=row["long_term_score"]))
         return out

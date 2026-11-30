@@ -30,7 +30,7 @@ HELP = (
     "Intraday signals need market data after 09:15 IST; best used 09:30-10:00.\n\n"
     "Every request is recorded. Commands:\n"
     "  /today   what was recorded today\n"
-    "  /report  this week's hit/fail report (sent automatically every Saturday 10:00 IST)\n"
+    "  /report  this week; /report last or /report YYYY-MM-DD (Saturday) for recovery\n"
     "  /picks   stock names discovered from websites today"
 )
 MAX_ITEMS = 25
@@ -69,12 +69,32 @@ async def _reply_long(update: Update, text: str) -> None:
         await update.effective_message.reply_text(part)  # type: ignore[union-attr]
 
 
+def latest_weekly_time(now: datetime) -> datetime:
+    day = now.date() - timedelta(days=(now.weekday() - REPORT_WEEKDAY) % 7)
+    due = datetime.combine(day, REPORT_TIME, tzinfo=IST)
+    return due if due <= now else due - timedelta(days=7)
+
+
 async def report_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not await _guard(update, context):
         return
-    await update.effective_message.reply_text("Checking this week's recommendations…")  # type: ignore[union-attr]
-    text = await asyncio.to_thread(weekly_report, context.bot_data["log"], context.bot_data["md"], now_ist(),
-                                   update.effective_chat.id)  # type: ignore[union-attr]
+    now = now_ist()
+    cutoff = now
+    if context.args:
+        try:
+            if len(context.args) != 1:
+                raise ValueError
+            arg = context.args[0]
+            cutoff = (latest_weekly_time(now) if arg == "last" else
+                      datetime.combine(datetime.strptime(arg, "%Y-%m-%d").date(), REPORT_TIME, tzinfo=IST))
+            if cutoff.weekday() != REPORT_WEEKDAY or cutoff > now:
+                raise ValueError
+        except ValueError:
+            await _reply_long(update, "Use /report, /report last or /report YYYY-MM-DD (past Saturday).")
+            return
+    await update.effective_message.reply_text("Checking recorded recommendations…")
+    text = await asyncio.to_thread(weekly_report, context.bot_data["log"], context.bot_data["md"],
+                                   cutoff, update.effective_chat.id, cutoff.date() < now.date())
     await _reply_long(update, text)
 
 

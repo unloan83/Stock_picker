@@ -120,10 +120,15 @@ def judge_option(rec: Recommendation, md: MarketData, now: datetime) -> Outcome:
     return Outcome(rec, check, hit, f"₹{rec.price:,.2f} → ₹{value:,.2f} ({_pct(change)}){note}")
 
 
-def judge(rec: Recommendation, md: MarketData, now: datetime) -> list[Outcome]:
+def judge(rec: Recommendation, md: MarketData, now: datetime, historical: bool = False) -> list[Outcome]:
     """One outcome per call made (a 'LONG TERM + INTRADAY LONG' verdict gives two)."""
     if rec.kind == "option":
-        return [judge_option(rec, md, now)] if rec.verdict in (OPTION_BUY, OPTION_AVOID) else []
+        if rec.verdict not in (OPTION_BUY, OPTION_AVOID):
+            return []
+        if historical and (rec.expiry is None or rec.expiry > now.date()
+                           or (rec.expiry == now.date() and now.time() < MARKET_CLOSE)):
+            return [Outcome(rec, rec.verdict, None, "historical option premium unavailable at cutoff")]
+        return [judge_option(rec, md, now)]
     out: list[Outcome] = []
     try:
         if "INTRADAY" in rec.verdict:
@@ -131,6 +136,9 @@ def judge(rec: Recommendation, md: MarketData, now: datetime) -> list[Outcome]:
         checks = [c for c in (LONG_TERM, NOT_RECOMMENDED) if c in rec.verdict]
         if checks:
             daily, index_daily = md.daily(rec.symbol), md.daily(BENCHMARK)
+            cutoff = now.date() if now.time() >= MARKET_CLOSE else now.date() - timedelta(days=1)
+            daily = daily[daily.index.date <= cutoff] if not daily.empty else daily
+            index_daily = index_daily[index_daily.index.date <= cutoff] if not index_daily.empty else index_daily
             out += [judge_vs_index(rec, c, daily, index_daily) for c in checks]
     except Exception as exc:
         log.warning("check failed for %s: %s", rec.item, exc)
@@ -195,10 +203,20 @@ def format_report(outcomes: list[Outcome], start: datetime, now: datetime) -> st
 
 
 def weekly_report(log_store: RecommendationLog, md: MarketData, now: datetime,
-                  chat_id: int | None = None) -> str:
+                  chat_id: int | None = None, historical: bool = False) -> str:
     start = week_start(now)
-    recs = first_call_per_day(log_store.between(start, now, chat_id))
-    outcomes = [o for r in recs for o in judge(r, md, now)]
+    raw = log_store.between(start, now, chat_id)
+    recs = first_call_per_day(raw)
+    outcomes = [o for r in recs for o in judge(r, md, now, historical)]
+    if not raw:
+        return format_report(outcomes, start, now)
+    evaluated_ids = {o.rec.id for o in outcomes}
+    skipped = sum(r.id not in evaluated_ids for r in recs)
+    counts = (f"\n\nRecorded: {len(raw)} rows · {len(recs)} first calls · "
+              f"{sum(r.chat_id is None for r in recs)} automated · {skipped} without evaluable verdict")
+    if not outcomes:
+        return (f"📅 Weekly report · {start:%a %d %b} – {now:%a %d %b %H:%M} IST"
+                "\n\nRecords exist, but no verdicts can be evaluated." + counts)
     return format_report(outcomes, start, now)
 
 
