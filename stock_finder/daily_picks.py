@@ -161,7 +161,10 @@ def run(send: bool = True) -> str:
         # An interrupted old-version run may have records without a snapshot.
         # Never attach a new pick to an already recorded verdict.
         eligible = [r for r in reports if r.symbol not in already_logged]
-        selected, status = select_picks(eligible, md, at, recommendations)
+        # Shared broadcasts may use manual history only in a single-recipient installation.
+        chats = _chat_ids() if send else []
+        history_chat = chats[0] if len(chats) == 1 else None
+        selected, status = select_picks(eligible, md, at, recommendations, history_chat)
         messages = [format_stock_list(at.date(), symbols),
                     *format_reply(reports, [], now_ist(), daily_pick_summary=pick_summary(selected, status))]
         if not send:

@@ -221,3 +221,19 @@ These are research defaults, not a backtested alpha claim or an intraday trade c
 The label and evidence are stored with the original recommendation, atomically with
 the daily Telegram snapshot, and appear in /today and the weekly early-read subtotal.
 Dry-run preview uses price history only and does not write recommendations or snapshots.
+
+### Unified recommendation history
+
+Every completed manual and automated analysis is retained. /today lists every
+visible request with its origin; weekly and monthly stock performance use the
+first recorded call per symbol and IST date across both origins, preventing
+repeat requests from inflating hit rates. Options retain existing grouping.
+Monthly eligibility also checks the most recent recorded verdict, including
+later requests on the same day. Manual requests receive batch-scoped historical
+candidate labels using the same gates. Weekly pick performance evaluates the
+actual pick record separately from the first ordinary call. In a single-recipient
+installation, the scheduled daily picks also use that recipient's manual history.
+With multiple recipients, shared broadcasts use shared history only, while each
+manual response and personal report sees shared and own records, never another
+chat's private requests. No historical rows are rewritten. The scheduled daily
+shortlist remains immutable; manual candidate ranks are batch-scoped.

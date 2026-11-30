@@ -117,3 +117,25 @@ def test_daily_picks_cap_and_weekly_subtotal(tmp_path):
     store.record(AT, None, reports)
     text = weekly_report(store, md, AT + timedelta(days=5), 1)
     assert "Model's Pick of the Day (weekly early read):" in text
+
+
+
+def test_manual_history_is_counted_once_and_other_chat_excluded(tmp_path):
+    store = RecommendationLog(str(tmp_path / "db"))
+    for days in [24, 17, 10]:
+        ts = AT - timedelta(days=days)
+        store.record(ts, 1, [stock("OWN")])
+        store.record(ts + timedelta(minutes=1), None, [stock("OWN")])
+        store.record(ts, 2, [stock("OTHER")])
+    md = FakeMarket({"NIFTY": frame(.001), "OWN": frame(.004), "OTHER": frame(.004)})
+    picks, _ = select_picks([stock("OWN"), stock("OTHER")], md, AT, store, 1)
+    assert "record-backed, 3 hit/0 miss" in picks[0].pick_of_day
+    assert "price-history only, 0/3" in picks[1].pick_of_day
+    # A manual-only symbol also gets record-backed status for the owning chat.
+    for days in [24, 17, 10]:
+        store.record(AT - timedelta(days=days), 1, [stock("MANUAL")])
+    md._daily["MANUAL"] = frame(.004)
+    picks, _ = select_picks([stock("MANUAL")], md, AT, store, 1)
+    assert "record-backed, 3 hit/0 miss" in picks[0].pick_of_day
+    picks, _ = select_picks([stock("MANUAL")], md, AT, store)
+    assert "price-history only, 0/3" in picks[0].pick_of_day

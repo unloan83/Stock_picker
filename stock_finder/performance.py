@@ -165,6 +165,19 @@ def first_call_per_day(recs: list[Recommendation]) -> list[Recommendation]:
     return out
 
 
+def first_visible_call_per_day(recs: list[Recommendation]) -> list[Recommendation]:
+    """One stock observation per IST date across visible origins; options retain existing grouping."""
+    seen = set()
+    out = []
+    for r in sorted(recs, key=lambda r: (r.ts, r.id)):
+        day = r.ts.astimezone(IST).date()
+        key = (day, "stock", r.symbol) if r.kind == "stock" else (day, r.chat_id, r.item)
+        if key not in seen:
+            seen.add(key)
+            out.append(r)
+    return out
+
+
 def _group(check: str) -> str:
     if check.startswith("INTRADAY"):
         return "Intraday"
@@ -206,36 +219,49 @@ def weekly_report(log_store: RecommendationLog, md: MarketData, now: datetime,
                   chat_id: int | None = None, historical: bool = False) -> str:
     start = week_start(now)
     raw = log_store.between(start, now, chat_id)
-    recs = first_call_per_day(raw)
+    recs = first_visible_call_per_day(raw)
     outcomes = [o for r in recs for o in judge(r, md, now, historical)]
     if not raw:
         return format_report(outcomes, start, now)
     evaluated_ids = {o.rec.id for o in outcomes}
     skipped = sum(r.id not in evaluated_ids for r in recs)
     counts = (f"\n\nRecorded: {len(raw)} rows · {len(recs)} first calls · "
-              f"{sum(r.chat_id is None for r in recs)} automated · {skipped} without evaluable verdict")
-    if not outcomes:
-        return (f"📅 Weekly report · {start:%a %d %b} – {now:%a %d %b %H:%M} IST"
-                "\n\nRecords exist, but no verdicts can be evaluated." + counts)
-    pick_outcomes = [o for o in outcomes if o.rec.pick_of_day and o.check == LONG_TERM]
+              f"{sum(r.chat_id is None for r in raw)} automated · "
+              f"{sum(r.chat_id is not None for r in raw)} manual · "
+              f"{len(raw) - len(recs)} repeat rows · {skipped} without evaluable verdict")
+    # A pick may be recorded after the day's first ordinary call. Evaluate its
+    # own timestamp/verdict, not the earlier call, and count each stock/day once.
+    pick_rows = first_visible_call_per_day([r for r in raw if r.pick_of_day and r.kind == "stock"])
+    by_id = {o.rec.id: o for o in outcomes if o.check == LONG_TERM}
+    pick_outcomes = []
+    for r in pick_rows:
+        if r.id in by_id:
+            pick_outcomes.append(by_id[r.id])
+        else:
+            pick_outcomes.extend(o for o in judge(r, md, now, historical) if o.check == LONG_TERM)
     if pick_outcomes:
         hits = sum(o.hit is True for o in pick_outcomes)
         misses = sum(o.hit is False for o in pick_outcomes)
-        counts += (f"\nModel\u0027s Pick of the Day (weekly early read): {hits} hit · {misses} fail · "
-                   f"{len(pick_outcomes) - hits - misses} pending")
+        counts += (f"\nModel's Pick of the Day (weekly early read): {hits} hit · {misses} fail · "
+                   f"{len(pick_outcomes) - hits - misses} pending (scheduled and manual candidates)")
+    if not outcomes:
+        return (f"📅 Weekly report · {start:%a %d %b} – {now:%a %d %b %H:%M} IST"
+                "\n\nRecords exist, but no first-call verdicts can be evaluated." + counts)
     return format_report(outcomes, start, now) + counts
-
 
 def todays_list(log_store: RecommendationLog, now: datetime, chat_id: int | None = None) -> str:
     start = datetime.combine(now.date(), time(0, 0), tzinfo=now.tzinfo)
-    recs = first_call_per_day(log_store.between(start, now + timedelta(seconds=1), chat_id))
+    recs = log_store.between(start, now + timedelta(seconds=1), chat_id)
     if not recs:
         return f"📝 {now:%a %d %b}: no recommendations recorded yet today."
-    lines = [f"📝 Recorded {now:%a %d %b} ({len(recs)})"]
+    lines = [f"📝 Recorded {now:%a %d %b} ({len(recs)} analyses; "
+             f"{sum(r.chat_id is None for r in recs)} automated, "
+             f"{sum(r.chat_id is not None for r in recs)} manual)"]
     for r in recs:
         price = f" @ ₹{r.price:,.2f}" if r.price is not None else ""
         plan = f" · entry {r.entry:,.2f} stop {r.stop:,.2f} target {r.target:,.2f}" \
             if "INTRADAY" in r.verdict and r.entry else ""
         pick = " · ⭐ Model\u0027s Pick of the Day" if r.pick_of_day else ""
-        lines.append(f"  {r.ts.astimezone(IST):%H:%M} {r.item}{price}: {r.verdict}{plan}{pick}")
+        origin = "auto" if r.chat_id is None else "manual"
+        lines.append(f"  {r.ts.astimezone(IST):%H:%M} [{origin}] {r.item}{price}: {r.verdict}{plan}{pick}")
     return "\n".join(lines)
