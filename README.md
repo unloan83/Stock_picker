@@ -204,3 +204,20 @@ The existing weekly benchmark rule remains an early directional check, not a tra
   are stored locally; no credentials or production data are committed. On-demand
   reports recompute from original records. A crash between Telegram acceptance and
   the SQLite acknowledgement may duplicate that part.
+
+### Model's Pick of the Day
+
+The daily analysis highlights up to three already-discovered stocks with a current
+LONG TERM verdict, a valid price, positive 20- and 60-session excess returns vs NIFTY,
+and a prior close above its 50-session moving average. Only matched, completed
+sessions before today's run count; unavailable or stale prices fail closed.
+Original automated calls over the prior 60 calendar days are evaluated using the
+monthly five-session next-open-to-close benchmark rule. With at least three judged
+calls, majority hits and positive mean excess are mandatory; all-miss sparse history
+is also rejected. Less than three mature calls are explicitly labeled price-history
+only, not validated track record. Rank record-backed first, then current long-term
+score, smoothed hit rate, and minimum of the two relative returns. No forced picks.
+These are research defaults, not a backtested alpha claim or an intraday trade call.
+The label and evidence are stored with the original recommendation, atomically with
+the daily Telegram snapshot, and appear in /today and the weekly early-read subtotal.
+Dry-run preview uses price history only and does not write recommendations or snapshots.

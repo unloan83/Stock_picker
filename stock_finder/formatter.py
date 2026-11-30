@@ -71,6 +71,8 @@ def format_stock(r: StockReport) -> str:
     lines = [f"{icon} {title} {_price(r.price)}: {r.verdict}"]
     if sector:
         lines.append(f"  {sector}")
+    if r.pick_of_day:
+        lines.append(f"⭐ Model\u0027s Pick of the Day — {r.pick_of_day}")
 
     if r.verdict == NOT_RECOMMENDED:
         scores = []
@@ -141,9 +143,12 @@ def format_option(r: OptionReport) -> str:
     return "\n".join(lines)
 
 
-def format_reply(reports: list[StockReport | OptionReport], unknown: list[str], at: datetime) -> list[str]:
+def format_reply(reports: list[StockReport | OptionReport], unknown: list[str], at: datetime,
+                 *, daily_pick_summary: str | None = None) -> list[str]:
     """Return one or more Telegram messages (split under the 4096-char limit)."""
     blocks = [f"📊 Stock Finder · {at:%d %b %H:%M} IST"]
+    if daily_pick_summary is not None:
+        blocks.append(daily_pick_summary)
     for r in reports:
         blocks.append(format_option(r) if isinstance(r, OptionReport) else format_stock(r))
     if unknown:

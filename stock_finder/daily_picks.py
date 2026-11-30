@@ -9,7 +9,7 @@ import logging
 import os
 import sqlite3
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, timedelta
 
 import requests
 
@@ -18,6 +18,7 @@ from .engine import analyse_all, now_ist
 from .formatter import format_reply
 from .mentions import TvLog, shortlist
 from .models import StockRequest
+from .model_picks import select_picks, pick_summary
 from .resolver import SymbolResolver
 from .store import RecommendationLog
 from .web_picks import collect
@@ -147,25 +148,32 @@ def run(send: bool = True) -> str:
         if not symbols:
             raise RuntimeError("No current-day NSE stock names found; no recommendations sent")
 
-        reports = analyse_all(FreeMarketData(), resolver,
+        md = FreeMarketData()
+        reports = analyse_all(md, resolver,
                               [StockRequest(symbol) for symbol in symbols], at.date())
         if len(reports) != len(symbols):
             raise RuntimeError("Analysis did not return exactly one report per discovered symbol")
-        # Use the same formatter and model verdicts as the interactive Telegram bot.
-        messages = [format_stock_list(at.date(), symbols), *format_reply(reports, [], now_ist())]
+        recommendations = RecommendationLog(db_path) if send else None
+        start = at.replace(hour=0, minute=0, second=0, microsecond=0)
+        end = start + timedelta(days=1)
+        prior = recommendations.between(start, end, None) if recommendations else []
+        already_logged = {r.symbol for r in prior if r.chat_id is None and r.kind == "stock"}
+        # An interrupted old-version run may have records without a snapshot.
+        # Never attach a new pick to an already recorded verdict.
+        eligible = [r for r in reports if r.symbol not in already_logged]
+        selected, status = select_picks(eligible, md, at, recommendations)
+        messages = [format_stock_list(at.date(), symbols),
+                    *format_reply(reports, [], now_ist(), daily_pick_summary=pick_summary(selected, status))]
         if not send:
             return "\n\n".join(messages)
 
-        recommendations = RecommendationLog(db_path)
-        start = at.replace(hour=0, minute=0, second=0, microsecond=0)
-        end = at.replace(hour=23, minute=59, second=59, microsecond=999999)
-        prior = recommendations.between(start, end, None)
-        # The legacy log has no origin field; reserve chat_id=NULL as the daily-job origin.
-        already_logged = {r.symbol for r in prior if r.chat_id is None and r.kind == "stock"}
-        to_log = [report for report in reports if report.symbol not in already_logged]
-        if to_log:
-            recommendations.record(at, None, to_log)
         TvLog(db_path).replace_day(at.date(), mentions)
-        _save_report(at.date(), db_path, messages)
+        # Commit the exact original analysis (including pick evidence) and its
+        # message snapshot together, before any network delivery.
+        with sqlite3.connect(db_path) as db:
+            recommendations.record(at, None, eligible, connection=db)
+            db.execute(REPORT_SCHEMA)
+            db.execute("INSERT INTO daily_picks_snapshot (day, messages) VALUES (?, ?)",
+                       (at.date().isoformat(), json.dumps(messages, ensure_ascii=False)))
         _deliver(messages, at.date(), db_path)
         return "\n\n".join(messages)

@@ -71,6 +71,7 @@ class StockReport:
     intraday_plan: IntradayPlan | None = None
     flags: list[str] = field(default_factory=list)
     error: str | None = None
+    pick_of_day: str | None = None
 
 
 @dataclass
