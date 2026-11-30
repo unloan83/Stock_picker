@@ -217,7 +217,7 @@ def weekly_report(log_store: RecommendationLog, md: MarketData, now: datetime,
     if not outcomes:
         return (f"📅 Weekly report · {start:%a %d %b} – {now:%a %d %b %H:%M} IST"
                 "\n\nRecords exist, but no verdicts can be evaluated." + counts)
-    return format_report(outcomes, start, now)
+    return format_report(outcomes, start, now) + counts
 
 
 def todays_list(log_store: RecommendationLog, now: datetime, chat_id: int | None = None) -> str:
