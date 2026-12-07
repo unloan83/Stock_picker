@@ -1,0 +1,9 @@
+[Unit]
+Description=Options Decision Intelligence EOD outcome assessment, 18:15 IST Mon-Fri
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 18:15:00 Asia/Kolkata
+Persistent=false
+
+[Install]
+WantedBy=timers.target

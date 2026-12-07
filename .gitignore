@@ -6,6 +6,8 @@ __pycache__/
 *.egg-info/
 .env
 *.db
+*.db-*
+*.db.lock
 nse_equity_list.csv
 *.log
 tv_transcripts/

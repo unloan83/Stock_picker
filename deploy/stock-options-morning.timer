@@ -1,0 +1,9 @@
+[Unit]
+Description=Options Decision Intelligence morning shortlist, 09:30 IST Mon-Fri
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 09:30:00 Asia/Kolkata
+Persistent=false
+
+[Install]
+WantedBy=timers.target

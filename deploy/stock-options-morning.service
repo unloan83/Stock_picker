@@ -1,0 +1,13 @@
+[Unit]
+Description=Options Decision Intelligence 09:30 IST shortlist
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=opc
+WorkingDirectory=/home/opc/stock_picker
+EnvironmentFile=/etc/stock-finder.env
+EnvironmentFile=/etc/stock-options.env
+ExecStart=/home/opc/stock_picker/.venv/bin/python -m stock_finder options-morning
+TimeoutStartSec=5min

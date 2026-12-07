@@ -6,8 +6,12 @@ import sys
 
 def main() -> None:
     args = sys.argv[1:]
-    if not args or args[0] not in {"bot", "check", "web"}:
-        print("Usage: python -m stock_finder {bot | check STOCKS | web [--no-send]}")
+    if not args or args[0] not in {"bot", "check", "web", "options-morning", "options-evening"}:
+        print(
+            "Usage: python -m stock_finder "
+            "{bot | check STOCKS | web [--no-send] | options-morning [--no-send] [--force] | "
+            "options-evening [--no-send] [--force]}"
+        )
         raise SystemExit(2)
     if args[0] == "bot":
         from .bot import run
@@ -17,6 +21,15 @@ def main() -> None:
         from .daily_picks import run
         logging.basicConfig(level=logging.INFO)
         print(run(send="--no-send" not in args))
+        return
+    if args[0] in {"options-morning", "options-evening"}:
+        from .options_jobs import run_evening, run_morning
+
+        logging.basicConfig(level=logging.INFO)
+        send = "--no-send" not in args
+        force = "--force" in args
+        fn = run_morning if args[0] == "options-morning" else run_evening
+        print(fn(send=send, force=force))
         return
 
     from .data import FreeMarketData
